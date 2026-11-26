@@ -185,3 +185,58 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     send(keys[event.key]);
 });
+
+const cinematic = document.querySelector('#brand-intro');
+const introButton = document.querySelector('#intro-replay');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let introTimer;
+let introAudio;
+
+function showIntro() {
+    if (reduceMotion.matches) {
+        return;
+    }
+    clearTimeout(introTimer);
+    cinematic.hidden = true;
+    void cinematic.offsetWidth;
+    cinematic.hidden = false;
+    introTimer = setTimeout(() => { cinematic.hidden = true; }, 1680);
+}
+
+async function playIntroSound() {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) {
+        return;
+    }
+    if (introAudio && introAudio.state !== 'closed') {
+        await introAudio.close();
+    }
+    const context = new Context();
+    introAudio = context;
+    await context.resume();
+    const start = context.currentTime + .02;
+    [293.665, 440, 587.33, 659.255].forEach((frequency, index) => {
+        const time = start + index * .18;
+        const oscillator = context.createOscillator();
+        const volume = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        volume.gain.setValueAtTime(.0001, time);
+        volume.gain.linearRampToValueAtTime(.12, time + .028);
+        volume.gain.exponentialRampToValueAtTime(.0001, time + .63);
+        oscillator.connect(volume).connect(context.destination);
+        oscillator.start(time);
+        oscillator.stop(time + .65);
+    });
+    setTimeout(() => {
+        if (context.state !== 'closed') {
+            context.close().catch(() => {});
+        }
+    }, 1400);
+}
+
+showIntro();
+introButton.addEventListener('click', () => {
+    showIntro();
+    playIntroSound().catch(() => {});
+});
