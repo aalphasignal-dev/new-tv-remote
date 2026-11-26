@@ -3,20 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101b20">
-  <title>New TV · Χειριστήριο</title>
+  <meta name="theme-color" content="#111921">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src http:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Bunny TV · Χειριστήριο</title>
   <link rel="stylesheet" href="./remote.css">
   <script src="./remote.js" defer></script>
 </head>
 <body>
   <main class="remote">
     <header class="top">
-      <span class="brand">New TV</span>
+      <span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 14c-2-3-3-9-1-10s5 3 6 8m3 0c1-5 4-9 6-8s1 7-1 10m2 6c0 5-4 8-9 8s-9-3-9-8 4-8 9-8 9 3 9 8Z"/><path d="M12.5 19h.1m6.8 0h.1m-3.5 3h.1"/></svg>Bunny TV</span>
       <span class="status" id="status" role="status">Εκτός σύνδεσης</span>
     </header>
     <form class="panel" id="pair">
       <h1>Σύνδεση με την TV</h1>
-      <label for="code">Κωδικός από την οθόνη του New TV</label>
+      <label for="code">Κωδικός από την οθόνη του Bunny TV</label>
       <input id="code" name="code" type="text" autocomplete="one-time-code" required spellcheck="false" maxlength="28" autocapitalize="off">
       <button class="primary" type="submit">Σύνδεση</button>
     </form>

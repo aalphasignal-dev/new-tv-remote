@@ -5,8 +5,15 @@ const message = document.querySelector('#message');
 const code = document.querySelector('#code');
 let session = '';
 let pending = false;
+const waiting = [];
 
 const encoder = new TextEncoder();
+
+if (window.top !== window.self) {
+    pair.hidden = true;
+    message.textContent = 'Άνοιξε το Bunny TV σε ξεχωριστή καρτέλα.';
+    throw new Error('Embedded pairing is disabled');
+}
 
 function hex(bytes) {
     return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
@@ -42,7 +49,7 @@ async function request(path, headers, address) {
         cache: 'no-store',
         redirect: 'error',
         targetAddressSpace: 'local',
-        signal: AbortSignal.timeout(4500)
+        signal: AbortSignal.timeout(path === '/api/pair' ? 4500 : 1200)
     });
     if (!response.ok) {
         const error = new Error('Remote request failed');
@@ -81,6 +88,7 @@ async function command(path, action, token) {
 }
 
 function setConnection(token) {
+    waiting.length = 0;
     session = token;
     const connected = Boolean(token);
     pair.hidden = connected;
@@ -107,23 +115,37 @@ pair.addEventListener('submit', async event => {
 });
 
 async function send(action) {
-    if (!session || pending) {
+    if (!session || waiting.length >= 5) {
+        return;
+    }
+    waiting.push({ action, deadline: performance.now() + 400 });
+    if (pending) {
         return;
     }
     const token = session;
     pending = true;
     try {
-        await command('/api/command', action, token);
-        message.textContent = '';
-    } catch (error) {
-        if (session !== token) {
-            return;
-        }
-        if (error.status === 401 || error.status === 410) {
-            setConnection('');
-            message.textContent = 'Η σύνδεση έληξε. Βάλε τον νέο κωδικό από την TV.';
-        } else {
-            message.textContent = 'Η TV δεν δέχτηκε αυτή την εντολή.';
+        while (session === token && waiting.length > 0) {
+            const next = waiting.shift();
+            if (next.deadline < performance.now()) {
+                continue;
+            }
+            try {
+                await command('/api/command', next.action, token);
+                if (session === token) {
+                    message.textContent = '';
+                }
+            } catch (error) {
+                if (session !== token) {
+                    break;
+                }
+                if (error.status === 409) {
+                    message.textContent = 'Η TV δεν δέχτηκε αυτή την εντολή.';
+                } else {
+                    setConnection('');
+                    message.textContent = 'Η σύνδεση διακόπηκε. Άνοιξε νέο κωδικό στο Bunny TV.';
+                }
+            }
         }
     } finally {
         pending = false;
@@ -144,7 +166,7 @@ document.querySelector('#disconnect').addEventListener('click', async () => {
     try {
         await command('/api/disconnect', 'disconnect', token);
     } catch {
-        message.textContent = 'Κλείσε τη σύνδεση και από την οθόνη του New TV.';
+        message.textContent = 'Κλείσε τη σύνδεση και από την οθόνη του Bunny TV.';
     }
 });
 

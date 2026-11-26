@@ -12,12 +12,13 @@
 body {
   margin: 0;
   min-height: 100svh;
-  background: radial-gradient(ellipse at 45% 4%, #244b45 0, #15272c 40%, #101b20 75%);
+  background: radial-gradient(ellipse at 45% 4%, #4d435f 0, #263b42 36%, #101b20 75%);
   padding: max(24px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
 }
 .remote { width: min(100%, 410px); margin-inline: auto; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 6px 20px; }
-.brand { font-weight: 740; font-size: 1.25rem; letter-spacing: -.035em; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 740; font-size: 1.25rem; letter-spacing: -.035em; }
+.brand svg { flex: 0 0 30px; width: 30px; height: 30px; fill: none; stroke: #e5cce7; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .status { color: var(--muted); font-size: .875rem; }
 .status[data-connected="true"] { color: var(--mint); }
 .panel {
