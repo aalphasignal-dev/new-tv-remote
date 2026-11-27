@@ -18,16 +18,25 @@ if (window.top !== window.self) {
     throw new Error('Embedded pairing is disabled');
 }
 
-const qrMatch = /^#qr=([A-Za-z0-9_-]{22})$/.exec(window.location.hash);
-const qrCode = qrMatch?.[1];
-if (qrCode) {
+let qrCode;
+
+function readPairingQr() {
+    const qrMatch = /^#qr=([A-Za-z0-9_-]{22})$/.exec(window.location.hash);
+    if (!qrMatch) return;
+    qrCode = qrMatch[1];
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (session) setConnection('');
+    resumeButton.hidden = true;
+    code.value = '';
     document.querySelector('#code-label').textContent = 'Πενταψήφιος κωδικός από την οθόνη του Bunny TV';
     code.placeholder = '5 ψηφία';
     code.inputMode = 'numeric';
     code.maxLength = 5;
     code.pattern = '[0-9]{5}';
 }
+
+readPairingQr();
+window.addEventListener('hashchange', readPairingQr);
 
 function hex(bytes) {
     return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
@@ -250,12 +259,14 @@ async function reconnect(automatic = false) {
     resumeButton.disabled = true;
     try {
         const saved = await storedDevice.load();
-        if (!saved) return;
+        if (!saved || qrCode) return;
         resumeButton.hidden = false;
         const connected = await resumeDevice(saved);
+        if (qrCode) return;
         setConnection(connected);
         message.textContent = '';
     } catch (error) {
+        if (qrCode) return;
         if (!automatic) {
             await reportFailure(error);
         } else {
