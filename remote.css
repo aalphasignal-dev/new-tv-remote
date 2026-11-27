@@ -57,21 +57,37 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 button:disabled { opacity: .65; cursor: wait; }
 .primary, .center { background: var(--mint); color: #112b25; font-weight: 760; }
 .center:active, .primary:active { background: #c7f7dc; }
-.controls { gap: 18px; }
+.controls { gap: 20px; touch-action: pan-y; }
+.remote-panel { display: grid; gap: 20px; }
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  gap: 4px;
+  border-radius: 17px;
+  background: #0b171bcc;
+}
+.tabs button { background: transparent; border: 0; color: var(--muted); font-weight: 650; }
+.tabs [aria-selected="true"] { background: #e1f0e3; color: #172822; }
 .utility { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 10px; }
 .pad {
   aspect-ratio: 1;
   width: min(100%, 275px);
   margin-inline: auto;
-  padding: 12px;
+  padding: 14px;
   display: grid;
   grid: repeat(3, 1fr) / repeat(3, 1fr);
   gap: 6px;
-  border-radius: 42%;
-  background: #101f23;
-  border: 1px solid #355451;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 22%, #2f474a, #142528 80%);
+  border: 1px solid #68848073;
+  box-shadow: inset 0 1px 0 #cbe6dc26, 0 14px 28px #080f145c;
+  touch-action: none;
+  user-select: none;
 }
-.pad button { border: 0; display: grid; place-items: center; min-height: 0; }
+.pad button { border: 0; display: grid; place-items: center; min-height: 0; touch-action: none; }
+.pad button:not(.center) { background: transparent; }
+.pad button:not(.center):active { background: #62898349; }
 .pad svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
 .up { grid-area: 1 / 2; }
 .left { grid-area: 2 / 1; }
@@ -170,4 +186,21 @@ button:disabled { opacity: .65; cursor: wait; }
   color: #c7e6e0;
   animation: intro-title 700ms 320ms ease-out both;
 }
-.streaming button { background: linear-gradient(145deg, #435165, #283c4c); }
+.favorite-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.favorite {
+  display: flex;
+  align-items: flex-end;
+  text-align: left;
+  min-height: 82px;
+  padding: 12px;
+  font-weight: 700;
+  background: linear-gradient(145deg, var(--favorite), #16232d 110%);
+  border-color: #c4d3ed29;
+}
+.magenta { --favorite: #613359; }
+.apple { --favorite: #4d5866; }
+.youtube { --favorite: #704449; }
+.netflix { --favorite: #59313b; }
+.disney { --favorite: #385471; }
+.prime { --favorite: #376578; }
+.spotify { --favorite: #285f50; }

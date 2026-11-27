@@ -7,11 +7,13 @@ let session = '';
 let pairing = false;
 const rememberInput = document.querySelector('#remember-tv');
 const resumeButton = document.querySelector('#resume-tv');
-const agentName = navigator.userAgent;
-const localBridgeNeeded = /iPhone|iPad|iPod/.test(agentName)
-    || /Safari\//.test(agentName) && !/Chrome\/|Chromium\/|Edg\/|OPR\//.test(agentName);
+const bridgeConnect = document.querySelector('#bridge-connect');
+const bridgeResume = document.querySelector('#bridge-resume');
+const codeLabel = document.querySelector('#code-label');
+const regularCodeLabel = codeLabel.textContent;
 let knownDevice;
 let bridge;
+let useBridge = false;
 let bridgeSequence = 0;
 let pending = false;
 const waiting = [];
@@ -34,7 +36,7 @@ function readPairingQr() {
     if (session) setConnection('');
     resumeButton.hidden = true;
     code.value = '';
-    document.querySelector('#code-label').textContent = 'Πενταψήφιος κωδικός από την οθόνη του Bunny TV';
+    codeLabel.textContent = 'Πενταψήφιος κωδικός από την οθόνη του Bunny TV';
     code.placeholder = '5 ψηφία';
     code.inputMode = 'numeric';
     code.maxLength = 5;
@@ -135,7 +137,7 @@ async function requestThroughBridge(path, headers, address) {
 }
 
 async function request(path, headers, address) {
-    if (localBridgeNeeded) return requestThroughBridge(path, headers, address);
+    if (useBridge) return requestThroughBridge(path, headers, address);
     const response = await fetch(address + path, {
         method: 'POST',
         headers,
@@ -214,7 +216,9 @@ async function reportFailure(error) {
         }
     } catch {
     }
-    message.textContent = 'Δεν απάντησε το Bunny TV. Κράτησέ το ανοιχτό στην TV και βεβαιώσου ότι είσαι στο ίδιο Wi‑Fi, από κανονική καρτέλα Chrome.';
+    bridgeConnect.hidden = false;
+    bridgeResume.hidden = !knownDevice || Boolean(qrCode);
+    message.textContent = 'Δεν απάντησε η TV από αυτή την καρτέλα. Έλεγξε το Wi‑Fi. Αν ο browser μπλοκάρει την τοπική σύνδεση, μπορείς να ανοίξεις τοπική καρτέλα.';
 }
 
 async function verifyReply(key, nonce, result) {
@@ -306,6 +310,18 @@ function setConnection(token) {
     controls.hidden = !connected;
     status.dataset.connected = String(connected);
     status.textContent = connected ? 'Συνδεδεμένο' : 'Εκτός σύνδεσης';
+    if (connected) {
+        qrCode = undefined;
+        code.removeAttribute('pattern');
+        code.inputMode = 'text';
+        code.maxLength = 28;
+        code.placeholder = 'Κωδικός 22 χαρακτήρων';
+        codeLabel.textContent = regularCodeLabel;
+        bridgeConnect.hidden = true;
+        bridgeResume.hidden = true;
+        resumeButton.hidden = !knownDevice;
+        document.querySelector('#brand-intro').hidden = true;
+    }
 }
 
 pair.addEventListener('submit', async event => {
@@ -314,10 +330,12 @@ pair.addEventListener('submit', async event => {
     pairing = true;
     const submit = pair.querySelector('button[type="submit"]');
     submit.disabled = true;
+    bridgeConnect.disabled = true;
     message.textContent = '';
     try {
         const suppliedCode = code.value;
-        if (localBridgeNeeded) {
+        useBridge = event.submitter === bridgeConnect;
+        if (useBridge) {
             const { address } = decodeCode(qrCode || suppliedCode);
             message.textContent = 'Άφησε τη νέα καρτέλα ανοιχτή και γύρνα εδώ για το χειριστήριο.';
             await openLocalBridge(address);
@@ -331,22 +349,24 @@ pair.addEventListener('submit', async event => {
     } finally {
         pairing = false;
         submit.disabled = false;
+        bridgeConnect.disabled = false;
     }
 });
 
-async function reconnect(automatic = false) {
+async function reconnect(automatic = false, withBridge = false) {
     if (session || pairing) return;
     pairing = true;
     const submit = pair.querySelector('button[type="submit"]');
     submit.disabled = true;
     resumeButton.disabled = true;
+    bridgeResume.disabled = true;
     try {
         const saved = knownDevice || await storedDevice.load();
         if (!saved || qrCode) return;
         knownDevice = saved;
         resumeButton.hidden = false;
-        if (localBridgeNeeded) {
-            if (automatic) return;
+        useBridge = withBridge || (automatic && bridge?.address === saved.address && !bridge.page.closed);
+        if (useBridge) {
             message.textContent = 'Άφησε τη νέα καρτέλα ανοιχτή και γύρνα εδώ για το χειριστήριο.';
             await openLocalBridge(checkedAddress(saved.address));
         }
@@ -360,16 +380,22 @@ async function reconnect(automatic = false) {
             await reportFailure(error);
         } else {
             message.textContent = 'Άνοιξε το Bunny TV στην TV και πάτησε Σύνδεση με τη γνωστή TV.';
+            bridgeResume.hidden = false;
         }
     } finally {
         pairing = false;
         submit.disabled = false;
         resumeButton.disabled = false;
+        bridgeResume.disabled = false;
     }
 }
 
 resumeButton.addEventListener('click', () => reconnect());
+bridgeResume.addEventListener('click', () => reconnect(false, true));
 if (!qrCode) reconnect(true);
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !qrCode) reconnect(true);
+});
 
 async function send(action) {
     if (!session || waiting.length >= 5) {
@@ -397,10 +423,11 @@ async function send(action) {
                     break;
                 }
                 if (error.status === 409) {
-                    message.textContent = 'Η TV δεν δέχτηκε αυτή την εντολή.';
+                    message.textContent = 'Η TV δεν δέχτηκε την εντολή. Για έλεγχο σε άλλες εφαρμογές, ενεργοποίησε την προσβασιμότητα του Bunny TV.';
                 } else {
                     setConnection('');
                     message.textContent = 'Η σύνδεση διακόπηκε. Άνοιξε το Bunny TV και δοκίμασε ξανά.';
+                    if (knownDevice) void reconnect(true);
                 }
             }
         }
@@ -409,9 +436,58 @@ async function send(action) {
     }
 }
 
+const viewTabs = [...controls.querySelectorAll('[role="tab"]')];
+const pad = controls.querySelector('.pad');
+let activeTab = 0;
+let gesture;
+let ignoreTapUntil = 0;
+
+function showTab(index, focus = false) {
+    activeTab = index;
+    viewTabs.forEach((tab, position) => {
+        tab.setAttribute('aria-selected', String(position === activeTab));
+        tab.tabIndex = position === activeTab ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = position !== activeTab;
+    });
+    if (focus) viewTabs[activeTab].focus();
+}
+
+viewTabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => showTab(index));
+    tab.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? viewTabs.length - 1 : 1 - activeTab;
+        showTab(next, true);
+    });
+});
+
+controls.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.pointerType === 'mouse') return;
+    gesture = { x: event.clientX, y: event.clientY, pad: pad.contains(event.target), id: event.pointerId };
+});
+
+controls.addEventListener('pointercancel', () => { gesture = undefined; });
+controls.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const { x, y, pad: inPad } = gesture;
+    gesture = undefined;
+    const dx = event.clientX - x;
+    const dy = event.clientY - y;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const distance = Math.max(Math.abs(dx), Math.abs(dy));
+    if (inPad && distance >= 25) {
+        ignoreTapUntil = performance.now() + 400;
+        send(horizontal ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+    } else if (!inPad && horizontal && Math.abs(dx) >= 55) {
+        ignoreTapUntil = performance.now() + 400;
+        showTab(dx < 0 ? 1 : 0);
+    }
+});
+
 controls.addEventListener('click', event => {
     const button = event.target.closest('button[data-action]');
-    if (button) {
+    if (button && (event.detail === 0 || performance.now() >= ignoreTapUntil)) {
         send(button.dataset.action);
     }
 });
@@ -431,6 +507,7 @@ document.querySelector('#forget-tv').addEventListener('click', async () => {
     const token = session;
     setConnection('');
     resumeButton.hidden = true;
+    bridgeResume.hidden = true;
     knownDevice = undefined;
     await storedDevice.remove().catch(() => {});
     if (token) {
@@ -446,7 +523,7 @@ const keys = {
 };
 
 window.addEventListener('keydown', event => {
-    if (!session || event.altKey || event.ctrlKey || event.metaKey || !Object.hasOwn(keys, event.key)) {
+    if (!session || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !Object.hasOwn(keys, event.key)) {
         return;
     }
     if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) {

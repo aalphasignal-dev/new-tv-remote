@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src http:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Bunny TV · Χειριστήριο</title>
-  <link rel="stylesheet" href="./remote.css?v=3">
-  <script src="./remote.js?v=5" defer></script>
+  <link rel="stylesheet" href="./remote.css?v=4">
+  <script src="./remote.js?v=6" defer></script>
 </head>
 <body>
   <div class="brand-intro" id="brand-intro" aria-hidden="true" hidden>
@@ -28,9 +28,16 @@
       <input id="code" name="code" type="text" placeholder="Κωδικός 22 χαρακτήρων" autocomplete="one-time-code" required spellcheck="false" maxlength="28" autocapitalize="off">
       <label class="remember"><input id="remember-tv" type="checkbox" checked> Να θυμάται αυτή την TV</label>
       <button class="primary" type="submit">Σύνδεση</button>
+      <button id="bridge-connect" type="submit" hidden>Σύνδεση σε τοπική καρτέλα</button>
       <button id="resume-tv" type="button" hidden>Σύνδεση με τη γνωστή TV</button>
+      <button id="bridge-resume" type="button" hidden>Γνωστή TV σε τοπική καρτέλα</button>
     </form>
     <section class="panel controls" id="controls" aria-label="Χειριστήριο TV" hidden>
+      <div class="tabs" role="tablist" aria-label="Εμφάνιση">
+        <button id="remote-tab" type="button" role="tab" aria-selected="true" aria-controls="remote-panel">Χειριστήριο</button>
+        <button id="apps-tab" type="button" role="tab" aria-selected="false" aria-controls="apps-panel" tabindex="-1">Αγαπημένα</button>
+      </div>
+      <div class="remote-panel" id="remote-panel" role="tabpanel" aria-labelledby="remote-tab">
       <div class="utility">
         <button data-action="back">Πίσω</button>
         <button data-action="home">Αρχική</button>
@@ -42,14 +49,20 @@
         <button class="right" data-action="right" aria-label="Δεξιά"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button class="down" data-action="down" aria-label="Κάτω"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
-      <div class="utility streaming" role="group" aria-label="Εφαρμογές">
-        <button data-action="app-magenta">MagentaTV</button>
-        <button data-action="app-apple">Apple TV</button>
-      </div>
       <div class="utility volume" role="group" aria-label="Ήχος">
         <button data-action="volume-down" aria-label="Χαμήλωμα έντασης">−</button>
         <button data-action="mute">Σίγαση</button>
         <button data-action="volume-up" aria-label="Αύξηση έντασης">+</button>
+      </div>
+      </div>
+      <div class="favorite-panel" id="apps-panel" role="tabpanel" aria-labelledby="apps-tab" hidden>
+        <button class="favorite magenta" data-action="app-magenta">MagentaTV</button>
+        <button class="favorite apple" data-action="app-apple">Apple TV</button>
+        <button class="favorite youtube" data-action="app-youtube">YouTube</button>
+        <button class="favorite netflix" data-action="app-netflix">Netflix</button>
+        <button class="favorite disney" data-action="app-disney">Disney+</button>
+        <button class="favorite prime" data-action="app-prime">Prime Video</button>
+        <button class="favorite spotify" data-action="app-spotify">Spotify</button>
       </div>
       <div class="utility">
         <button class="disconnect" id="disconnect" type="button">Αποσύνδεση</button>
