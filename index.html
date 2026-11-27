@@ -7,13 +7,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src http:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Bunny TV · Χειριστήριο</title>
-  <link rel="stylesheet" href="./remote.css">
-  <script src="./remote.js" defer></script>
+  <link rel="stylesheet" href="./remote.css?v=2">
+  <script src="./remote.js?v=2" defer></script>
 </head>
 <body>
   <div class="brand-intro" id="brand-intro" aria-hidden="true" hidden>
     <div class="intro-scene intro-scene-left"></div>
-    <strong>BUNNY TV</strong>
+    <div class="intro-wordmark"><strong>BUNNY TV</strong><small>Mady By John</small></div>
     <div class="intro-scene intro-scene-right"></div>
   </div>
   <main class="remote">
@@ -25,8 +25,10 @@
     <form class="panel" id="pair">
       <h1>Σύνδεση με την TV</h1>
       <label for="code">Κωδικός από την οθόνη του Bunny TV</label>
-      <input id="code" name="code" type="text" autocomplete="one-time-code" required spellcheck="false" maxlength="28" autocapitalize="off">
+      <input id="code" name="code" type="text" placeholder="Κωδικός 22 χαρακτήρων" autocomplete="one-time-code" required spellcheck="false" maxlength="28" autocapitalize="off">
+      <label class="remember"><input id="remember-tv" type="checkbox" checked> Να θυμάται αυτή την TV</label>
       <button class="primary" type="submit">Σύνδεση</button>
+      <button id="resume-tv" type="button" hidden>Σύνδεση με τη γνωστή TV</button>
     </form>
     <section class="panel controls" id="controls" aria-label="Χειριστήριο TV" hidden>
       <div class="utility">
@@ -40,12 +42,19 @@
         <button class="right" data-action="right" aria-label="Δεξιά"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button class="down" data-action="down" aria-label="Κάτω"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
+      <div class="utility streaming" role="group" aria-label="Εφαρμογές">
+        <button data-action="app-magenta">MagentaTV</button>
+        <button data-action="app-apple">Apple TV</button>
+      </div>
       <div class="utility volume" role="group" aria-label="Ήχος">
         <button data-action="volume-down" aria-label="Χαμήλωμα έντασης">−</button>
         <button data-action="mute">Σίγαση</button>
         <button data-action="volume-up" aria-label="Αύξηση έντασης">+</button>
       </div>
-      <button class="disconnect" id="disconnect" type="button">Αποσύνδεση</button>
+      <div class="utility">
+        <button class="disconnect" id="disconnect" type="button">Αποσύνδεση</button>
+        <button class="disconnect" id="forget-tv" type="button">Ξέχνα την TV</button>
+      </div>
     </section>
     <p class="message" id="message" aria-live="polite"></p>
   </main>

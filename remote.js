@@ -4,6 +4,9 @@ const status = document.querySelector('#status');
 const message = document.querySelector('#message');
 const code = document.querySelector('#code');
 let session = '';
+let pairing = false;
+const rememberInput = document.querySelector('#remember-tv');
+const resumeButton = document.querySelector('#resume-tv');
 let pending = false;
 const waiting = [];
 
@@ -23,15 +26,21 @@ function unhex(value) {
     return Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16));
 }
 
+function privateAddress([a, b]) {
+    return a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168;
+}
+
 function decodeCode(text) {
     const value = text.replace(/\s/g, '');
+    if (/^\d{4}$/.test(value)) {
+        throw new Error('Short code');
+    }
     if (!/^[A-Za-z0-9_-]{22}$/.test(value)) {
         throw new Error('Invalid code');
     }
     const bytes = Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/') + '=='),
         character => character.charCodeAt(0));
-    const [a, b] = bytes;
-    if (!(a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168)) {
+    if (!privateAddress(bytes)) {
         throw new Error('Invalid address');
     }
     return { address: 'http://' + bytes.slice(0, 4).join('.') + ':7688', secret: bytes.slice(4) };
@@ -49,7 +58,7 @@ async function request(path, headers, address) {
         cache: 'no-store',
         redirect: 'error',
         targetAddressSpace: 'local',
-        signal: AbortSignal.timeout(path === '/api/pair' ? 4500 : 1200)
+        signal: AbortSignal.timeout(path === '/api/command' ? 1200 : 5000)
     });
     if (!response.ok) {
         const error = new Error('Remote request failed');
@@ -59,19 +68,105 @@ async function request(path, headers, address) {
     return response.status === 204 ? null : response.json();
 }
 
-async function connect(rawCode) {
-    const { address, secret } = decodeCode(rawCode);
-    const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' },
-        false, ['sign', 'verify']);
-    const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
-    const result = await request('/api/pair', {
-        'X-NewTV-Nonce': nonce,
-        'X-NewTV-Proof': await sign(key, 'pair:' + nonce)
-    }, address);
+function deviceStorage(mode, operation) {
+    return new Promise((resolve, reject) => {
+        const opening = indexedDB.open('bunny-tv-device', 1);
+        opening.onupgradeneeded = () => opening.result.createObjectStore('devices');
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+            const database = opening.result;
+            const transaction = database.transaction('devices', mode);
+            const request = operation(transaction.objectStore('devices'));
+            transaction.oncomplete = () => { database.close(); resolve(request.result); };
+            transaction.onerror = () => { database.close(); reject(transaction.error); };
+            transaction.onabort = () => { database.close(); reject(transaction.error); };
+        };
+    });
+}
+
+const storedDevice = {
+    load: () => deviceStorage('readonly', store => store.get('tv')),
+    save: value => deviceStorage('readwrite', store => store.put(value, 'tv')),
+    remove: () => deviceStorage('readwrite', store => store.delete('tv'))
+};
+
+async function reportFailure(error) {
+    if (error.message === 'Short code') {
+        message.textContent = 'Ο τετραψήφιος κωδικός είναι για το FileOne. Άνοιξε Bunny TV → Χειριστήριο στην TV και βάλε τον κωδικό 22 χαρακτήρων.';
+        return;
+    }
+    if (error.message === 'Invalid code' || error.message === 'Invalid address') {
+        message.textContent = 'Αντέγραψε ακριβώς τον κωδικό Bunny TV από την οθόνη της TV. Τα κεφαλαία και πεζά έχουν σημασία.';
+        return;
+    }
+    if (error.status === 401 || error.status === 410) {
+        message.textContent = 'Η TV απάντησε, αλλά η σύζευξη δεν ισχύει πια. Από την TV επίλεξε Χειριστήριο → Νέος κωδικός.';
+        return;
+    }
+    try {
+        const permission = await navigator.permissions.query({ name: 'local-network' });
+        if (permission.state === 'denied') {
+            message.textContent = 'Ο Chrome έχει αποκλείσει το τοπικό δίκτυο για αυτή τη σελίδα. Άνοιξε τις άδειες του ιστότοπου και επίτρεψε το Τοπικό δίκτυο.';
+            return;
+        }
+    } catch {
+    }
+    message.textContent = 'Δεν απάντησε το Bunny TV. Κράτησέ το ανοιχτό στην TV και βεβαιώσου ότι είσαι στο ίδιο Wi‑Fi, από κανονική καρτέλα Chrome.';
+}
+
+async function verifyReply(key, nonce, result) {
     if (!/^[a-f0-9]{32}$/.test(result?.session) || !/^[a-f0-9]{64}$/.test(result?.proof)
             || !await crypto.subtle.verify('HMAC', key, unhex(result.proof),
                 encoder.encode('confirm:' + nonce + ':' + result.session))) {
         throw new Error('TV proof invalid');
+    }
+}
+
+async function resumeDevice(saved) {
+    if (!/^http:\/\/(?:\d{1,3}\.){3}\d{1,3}:7688$/.test(saved?.address ?? '')) {
+        throw new Error('Invalid address');
+    }
+    const { address, key } = saved;
+    const network = address.slice(7).split(':')[0].split('.').map(Number);
+    if (network.some(part => part > 255) || !privateAddress(network)) {
+        throw new Error('Invalid address');
+    }
+    const challenge = await request('/api/challenge', {}, address);
+    if (!/^[a-f0-9]{32}$/.test(challenge?.nonce)) {
+        throw new Error('TV challenge invalid');
+    }
+    const nonce = challenge.nonce;
+    const result = await request('/api/resume', {
+        'X-NewTV-Nonce': nonce,
+        'X-NewTV-Proof': await sign(key, 'resume:' + nonce)
+    }, address);
+    await verifyReply(key, nonce, result);
+    return { address, key, id: result.session, sequence: 0 };
+}
+
+async function connect(rawCode, remember) {
+    const { address, secret } = decodeCode(rawCode);
+    const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' },
+        false, ['sign', 'verify']);
+    const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const exchange = async saved => request('/api/pair', {
+        'X-NewTV-Nonce': nonce,
+        'X-NewTV-Proof': await sign(key, 'pair:' + nonce + (saved ? ':remember' : '')),
+        ...(saved ? { 'X-NewTV-Remember': '1' } : {})
+    }, address);
+    let result;
+    try {
+        result = await exchange(remember);
+    } catch (error) {
+        if (!remember || error.status !== 401) throw error;
+        result = await exchange(false);
+    }
+    await verifyReply(key, nonce, result);
+    if (remember && result.remembered) {
+        const material = unhex(await sign(key, 'remember:' + nonce + ':' + result.session));
+        const savedKey = await crypto.subtle.importKey('raw', material, { name: 'HMAC', hash: 'SHA-256' },
+            false, ['sign', 'verify']);
+        await storedDevice.save({ address, key: savedKey }).catch(() => {});
     }
     return { address, key, id: result.session, sequence: 0 };
 }
@@ -99,20 +194,51 @@ function setConnection(token) {
 
 pair.addEventListener('submit', async event => {
     event.preventDefault();
-    const submit = pair.querySelector('button');
+    if (pairing) return;
+    pairing = true;
+    const submit = pair.querySelector('button[type="submit"]');
     submit.disabled = true;
     message.textContent = '';
     try {
-        const paired = await connect(code.value);
+        const paired = await connect(code.value, rememberInput.checked);
         code.value = '';
         setConnection(paired);
     } catch (error) {
-        message.textContent = error.status === 429 ? 'Περίμενε λίγο πριν δοκιμάσεις ξανά.'
-            : 'Έλεγξε τον κωδικό της TV, το κοινό Wi-Fi και την άδεια τοπικού δικτύου στον Chrome.';
+        await reportFailure(error);
     } finally {
+        pairing = false;
         submit.disabled = false;
     }
 });
+
+async function reconnect(automatic = false) {
+    if (session || pairing) return;
+    pairing = true;
+    const submit = pair.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    resumeButton.disabled = true;
+    try {
+        const saved = await storedDevice.load();
+        if (!saved) return;
+        resumeButton.hidden = false;
+        const connected = await resumeDevice(saved);
+        setConnection(connected);
+        message.textContent = '';
+    } catch (error) {
+        if (!automatic) {
+            await reportFailure(error);
+        } else {
+            message.textContent = 'Άνοιξε το Bunny TV στην TV και πάτησε Σύνδεση με τη γνωστή TV.';
+        }
+    } finally {
+        pairing = false;
+        submit.disabled = false;
+        resumeButton.disabled = false;
+    }
+}
+
+resumeButton.addEventListener('click', () => reconnect());
+reconnect(true);
 
 async function send(action) {
     if (!session || waiting.length >= 5) {
@@ -143,7 +269,7 @@ async function send(action) {
                     message.textContent = 'Η TV δεν δέχτηκε αυτή την εντολή.';
                 } else {
                     setConnection('');
-                    message.textContent = 'Η σύνδεση διακόπηκε. Άνοιξε νέο κωδικό στο Bunny TV.';
+                    message.textContent = 'Η σύνδεση διακόπηκε. Άνοιξε το Bunny TV και δοκίμασε ξανά.';
                 }
             }
         }
@@ -167,6 +293,18 @@ document.querySelector('#disconnect').addEventListener('click', async () => {
         await command('/api/disconnect', 'disconnect', token);
     } catch {
         message.textContent = 'Κλείσε τη σύνδεση και από την οθόνη του Bunny TV.';
+    }
+});
+
+document.querySelector('#forget-tv').addEventListener('click', async () => {
+    const token = session;
+    setConnection('');
+    resumeButton.hidden = true;
+    await storedDevice.remove().catch(() => {});
+    if (token) {
+        await command('/api/disconnect', 'forget', token).catch(() => {
+            message.textContent = 'Ξέχνα το κινητό και από το μενού Χειριστήριο της TV.';
+        });
     }
 });
 
@@ -200,7 +338,7 @@ function showIntro() {
     cinematic.hidden = true;
     void cinematic.offsetWidth;
     cinematic.hidden = false;
-    introTimer = setTimeout(() => { cinematic.hidden = true; }, 1680);
+    introTimer = setTimeout(() => { cinematic.hidden = true; }, 2550);
 }
 
 async function playIntroSound() {
