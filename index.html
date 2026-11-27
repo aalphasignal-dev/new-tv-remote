@@ -8,7 +8,7 @@
   <meta name="referrer" content="no-referrer">
   <title>Bunny TV · Χειριστήριο</title>
   <link rel="stylesheet" href="./remote.css?v=2">
-  <script src="./remote.js?v=2" defer></script>
+  <script src="./remote.js?v=3" defer></script>
 </head>
 <body>
   <div class="brand-intro" id="brand-intro" aria-hidden="true" hidden>
@@ -24,7 +24,7 @@
     </header>
     <form class="panel" id="pair">
       <h1>Σύνδεση με την TV</h1>
-      <label for="code">Κωδικός από την οθόνη του Bunny TV</label>
+      <label for="code" id="code-label">Στην TV πάτησε Χειριστήριο → QR και 5 ψηφία και σκάναρε το QR ή βάλε τον κωδικό 22 χαρακτήρων.</label>
       <input id="code" name="code" type="text" placeholder="Κωδικός 22 χαρακτήρων" autocomplete="one-time-code" required spellcheck="false" maxlength="28" autocapitalize="off">
       <label class="remember"><input id="remember-tv" type="checkbox" checked> Να θυμάται αυτή την TV</label>
       <button class="primary" type="submit">Σύνδεση</button>

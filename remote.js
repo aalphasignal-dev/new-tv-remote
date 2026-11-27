@@ -18,6 +18,17 @@ if (window.top !== window.self) {
     throw new Error('Embedded pairing is disabled');
 }
 
+const qrMatch = /^#qr=([A-Za-z0-9_-]{22})$/.exec(window.location.hash);
+const qrCode = qrMatch?.[1];
+if (qrCode) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    document.querySelector('#code-label').textContent = 'Πενταψήφιος κωδικός από την οθόνη του Bunny TV';
+    code.placeholder = '5 ψηφία';
+    code.inputMode = 'numeric';
+    code.maxLength = 5;
+    code.pattern = '[0-9]{5}';
+}
+
 function hex(bytes) {
     return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
 }
@@ -34,6 +45,9 @@ function decodeCode(text) {
     const value = text.replace(/\s/g, '');
     if (/^\d{4}$/.test(value)) {
         throw new Error('Short code');
+    }
+    if (/^\d{5}$/.test(value)) {
+        throw new Error('Scan QR');
     }
     if (!/^[A-Za-z0-9_-]{22}$/.test(value)) {
         throw new Error('Invalid code');
@@ -92,7 +106,15 @@ const storedDevice = {
 
 async function reportFailure(error) {
     if (error.message === 'Short code') {
-        message.textContent = 'Ο τετραψήφιος κωδικός είναι για το FileOne. Άνοιξε Bunny TV → Χειριστήριο στην TV και βάλε τον κωδικό 22 χαρακτήρων.';
+        message.textContent = 'Ο τετραψήφιος κωδικός είναι για το FileOne. Στο Bunny TV άνοιξε Χειριστήριο → QR και 5 ψηφία.';
+        return;
+    }
+    if (error.message === 'Scan QR') {
+        message.textContent = 'Σκάναρε πρώτα το QR από την TV. Στη σελίδα που ανοίγει βάλε τον πενταψήφιο κωδικό.';
+        return;
+    }
+    if (error.message === 'Invalid PIN') {
+        message.textContent = 'Βάλε τα 5 ψηφία που δείχνει το Bunny TV.';
         return;
     }
     if (error.message === 'Invalid code' || error.message === 'Invalid address') {
@@ -100,7 +122,9 @@ async function reportFailure(error) {
         return;
     }
     if (error.status === 401 || error.status === 410) {
-        message.textContent = 'Η TV απάντησε, αλλά η σύζευξη δεν ισχύει πια. Από την TV επίλεξε Χειριστήριο → Νέος κωδικός.';
+        message.textContent = qrCode
+            ? 'Η TV απάντησε. Έλεγξε τα 5 ψηφία ή σκάναρε νέο QR από το Bunny TV.'
+            : 'Η TV απάντησε, αλλά ο κωδικός δεν ισχύει πια. Στην TV άνοιξε Χειριστήριο για νέα σύζευξη.';
         return;
     }
     try {
@@ -145,8 +169,15 @@ async function resumeDevice(saved) {
 }
 
 async function connect(rawCode, remember) {
-    const { address, secret } = decodeCode(rawCode);
-    const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' },
+    const { address, secret } = decodeCode(qrCode || rawCode);
+    const algorithm = { name: 'HMAC', hash: 'SHA-256' };
+    let material = secret;
+    if (qrCode) {
+        if (!/^[0-9]{5}$/.test(rawCode)) throw new Error('Invalid PIN');
+        const qrKey = await crypto.subtle.importKey('raw', secret, algorithm, false, ['sign']);
+        material = unhex((await sign(qrKey, 'bunny-qr-pin:' + rawCode)).slice(0, 24));
+    }
+    const key = await crypto.subtle.importKey('raw', material, algorithm,
         false, ['sign', 'verify']);
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const exchange = async saved => request('/api/pair', {
@@ -158,7 +189,7 @@ async function connect(rawCode, remember) {
     try {
         result = await exchange(remember);
     } catch (error) {
-        if (!remember || error.status !== 401) throw error;
+        if (qrCode || !remember || error.status !== 401) throw error;
         result = await exchange(false);
     }
     await verifyReply(key, nonce, result);
@@ -238,7 +269,7 @@ async function reconnect(automatic = false) {
 }
 
 resumeButton.addEventListener('click', () => reconnect());
-reconnect(true);
+if (!qrCode) reconnect(true);
 
 async function send(action) {
     if (!session || waiting.length >= 5) {
