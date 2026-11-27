@@ -7,6 +7,12 @@ let session = '';
 let pairing = false;
 const rememberInput = document.querySelector('#remember-tv');
 const resumeButton = document.querySelector('#resume-tv');
+const agentName = navigator.userAgent;
+const localBridgeNeeded = /iPhone|iPad|iPod/.test(agentName)
+    || /Safari\//.test(agentName) && !/Chrome\/|Chromium\/|Edg\/|OPR\//.test(agentName);
+let knownDevice;
+let bridge;
+let bridgeSequence = 0;
 let pending = false;
 const waiting = [];
 
@@ -73,7 +79,63 @@ async function sign(key, text) {
     return hex(await crypto.subtle.sign('HMAC', key, encoder.encode(text)));
 }
 
+window.addEventListener('message', event => {
+    const active = bridge;
+    if (!active || event.source !== active.page || event.origin !== active.address) return;
+    const data = event.data;
+    if (data?.kind === 'bunny-ready') {
+        active.readyNow();
+    } else if (data?.kind === 'bunny-response') {
+        active.requests.get(data.id)?.(data);
+    }
+});
+
+function openLocalBridge(address) {
+    if (bridge?.address === address && !bridge.page.closed) return bridge.ready;
+    const page = window.open(address + '/bridge', '_blank');
+    if (!page) throw new Error('Bridge popup blocked');
+    const active = { address, page, requests: new Map() };
+    active.ready = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+            if (bridge === active) bridge = undefined;
+            reject(new Error('Bridge unavailable'));
+        }, 15000);
+        active.readyNow = () => {
+            clearTimeout(timeout);
+            resolve();
+        };
+    });
+    bridge = active;
+    return active.ready;
+}
+
+async function requestThroughBridge(path, headers, address) {
+    const active = bridge;
+    if (active?.address !== address || active.page.closed) throw new Error('Bridge unavailable');
+    await active.ready;
+    const id = ++bridgeSequence;
+    const { status, body } = await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+            active.requests.delete(id);
+            reject(new Error('Bridge unavailable'));
+        }, path === '/api/command' ? 2000 : 5500);
+        active.requests.set(id, data => {
+            clearTimeout(timeout);
+            active.requests.delete(id);
+            resolve(data);
+        });
+        active.page.postMessage({ kind: 'bunny-request', id, path, headers }, address);
+    });
+    if (status !== 200 && status !== 204) {
+        const error = new Error(status ? 'Remote request failed' : 'Bridge unavailable');
+        error.status = status;
+        throw error;
+    }
+    return body;
+}
+
 async function request(path, headers, address) {
+    if (localBridgeNeeded) return requestThroughBridge(path, headers, address);
     const response = await fetch(address + path, {
         method: 'POST',
         headers,
@@ -114,6 +176,14 @@ const storedDevice = {
 };
 
 async function reportFailure(error) {
+    if (error.message === 'Bridge popup blocked') {
+        message.textContent = 'Ο Safari δεν άνοιξε τη δεύτερη καρτέλα. Επίτρεψε τα αναδυόμενα παράθυρα για τη σελίδα και πάτησε ξανά Σύνδεση.';
+        return;
+    }
+    if (error.message === 'Bridge unavailable') {
+        message.textContent = 'Δεν άνοιξε η τοπική σύνδεση. Έλεγξε ότι η TV έχει το τελευταίο Bunny TV και ότι η TV και το κινητό είναι στο ίδιο Wi‑Fi.';
+        return;
+    }
     if (error.message === 'Short code') {
         message.textContent = 'Ο τετραψήφιος κωδικός είναι για το FileOne. Στο Bunny TV άνοιξε Χειριστήριο → QR και 5 ψηφία.';
         return;
@@ -155,15 +225,20 @@ async function verifyReply(key, nonce, result) {
     }
 }
 
-async function resumeDevice(saved) {
-    if (!/^http:\/\/(?:\d{1,3}\.){3}\d{1,3}:7688$/.test(saved?.address ?? '')) {
+function checkedAddress(address) {
+    if (!/^http:\/\/(?:\d{1,3}\.){3}\d{1,3}:7688$/.test(address ?? '')) {
         throw new Error('Invalid address');
     }
-    const { address, key } = saved;
     const network = address.slice(7).split(':')[0].split('.').map(Number);
     if (network.some(part => part > 255) || !privateAddress(network)) {
         throw new Error('Invalid address');
     }
+    return address;
+}
+
+async function resumeDevice(saved) {
+    const address = checkedAddress(saved.address);
+    const { key } = saved;
     const challenge = await request('/api/challenge', {}, address);
     if (!/^[a-f0-9]{32}$/.test(challenge?.nonce)) {
         throw new Error('TV challenge invalid');
@@ -206,7 +281,8 @@ async function connect(rawCode, remember) {
         const material = unhex(await sign(key, 'remember:' + nonce + ':' + result.session));
         const savedKey = await crypto.subtle.importKey('raw', material, { name: 'HMAC', hash: 'SHA-256' },
             false, ['sign', 'verify']);
-        await storedDevice.save({ address, key: savedKey }).catch(() => {});
+        knownDevice = { address, key: savedKey };
+        await storedDevice.save(knownDevice).catch(() => {});
     }
     return { address, key, id: result.session, sequence: 0 };
 }
@@ -240,8 +316,15 @@ pair.addEventListener('submit', async event => {
     submit.disabled = true;
     message.textContent = '';
     try {
-        const paired = await connect(code.value, rememberInput.checked);
+        const suppliedCode = code.value;
+        if (localBridgeNeeded) {
+            const { address } = decodeCode(qrCode || suppliedCode);
+            message.textContent = 'Άφησε τη νέα καρτέλα ανοιχτή και γύρνα εδώ για το χειριστήριο.';
+            await openLocalBridge(address);
+        }
+        const paired = await connect(suppliedCode, rememberInput.checked);
         code.value = '';
+        message.textContent = '';
         setConnection(paired);
     } catch (error) {
         await reportFailure(error);
@@ -258,9 +341,15 @@ async function reconnect(automatic = false) {
     submit.disabled = true;
     resumeButton.disabled = true;
     try {
-        const saved = await storedDevice.load();
+        const saved = knownDevice || await storedDevice.load();
         if (!saved || qrCode) return;
+        knownDevice = saved;
         resumeButton.hidden = false;
+        if (localBridgeNeeded) {
+            if (automatic) return;
+            message.textContent = 'Άφησε τη νέα καρτέλα ανοιχτή και γύρνα εδώ για το χειριστήριο.';
+            await openLocalBridge(checkedAddress(saved.address));
+        }
         const connected = await resumeDevice(saved);
         if (qrCode) return;
         setConnection(connected);
@@ -342,6 +431,7 @@ document.querySelector('#forget-tv').addEventListener('click', async () => {
     const token = session;
     setConnection('');
     resumeButton.hidden = true;
+    knownDevice = undefined;
     await storedDevice.remove().catch(() => {});
     if (token) {
         await command('/api/disconnect', 'forget', token).catch(() => {

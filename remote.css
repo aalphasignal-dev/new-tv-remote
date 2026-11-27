@@ -18,7 +18,7 @@ body {
 .remote { width: min(100%, 410px); margin-inline: auto; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 6px 20px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 740; font-size: 1.25rem; letter-spacing: -.035em; }
-.brand svg { flex: 0 0 30px; width: 30px; height: 30px; fill: none; stroke: #e5cce7; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.brand svg { flex: 0 0 34px; width: 34px; height: 34px; }
 .status { color: var(--muted); font-size: .875rem; }
 .status[data-connected="true"] { color: var(--mint); }
 .panel {
